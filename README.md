@@ -14,6 +14,7 @@ This plugin exposes **25 tools** through the MCP protocol, covering code search,
 | `find_references` | Find all references to a type, method, or field | Ctrl+Shift+G |
 | `get_source` | Source of a type as one project sees it: for a library type the source attached to the jar on that project's classpath (written to `/data/tmp/eclipse/sources/`), or only the methods/field named by `member` | F3 (Open Declaration) |
 | `type_hierarchy` | Supertypes of a type and all its subtypes and implementors across the workspace, anonymous classes and jars included | F4 |
+| `set_commit_message` | Put a prepared commit message into the Git Staging view of the repository that holds a path. Stages and commits nothing; text the developer typed is never replaced (`status: kept`). Needs EGit | Git Staging view |
 | `analyze_type_dependencies` | Analyze all types referenced by a given type, with optional transitive analysis | — |
 
 ### Workspace Management

@@ -788,6 +788,29 @@ public class ToolsListHandler implements MCPRequestHandler {
             )
         ));
 
+        tools.add(createTool(
+            "set_commit_message",
+            "Put a prepared commit message into Eclipse's Git Staging view for the repository that holds the given path: "
+                + "the view is shown and switched to that repository. Nothing is staged or committed; the developer reviews, "
+                + "stages and commits. Text the developer typed is never replaced: if the field holds text that this tool did "
+                + "not write, the call answers status 'kept' with existingMessage and changes nothing. A message this tool set "
+                + "earlier and nobody edited is replaced. Use it at the end of a task, once per repository with changes.",
+            Map.of(
+                "type", "object",
+                "properties", Map.of(
+                    "path", Map.of(
+                        "type", "string",
+                        "description", "Absolute path of the repository's working tree or of any file or folder in it"
+                    ),
+                    "message", Map.of(
+                        "type", "string",
+                        "description", "The whole commit message: subject line, blank line, body (wrapped by the caller)"
+                    )
+                ),
+                "required", List.of("path", "message")
+            )
+        ));
+
         Map<String, Object> result = new HashMap<>();
         result.put("tools", tools);
 

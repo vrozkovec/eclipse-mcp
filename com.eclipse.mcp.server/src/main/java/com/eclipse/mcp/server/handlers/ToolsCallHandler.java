@@ -29,6 +29,7 @@ import com.eclipse.mcp.server.tools.RefreshWorkspaceTool;
 import com.eclipse.mcp.server.tools.ResolveProjectTool;
 import com.eclipse.mcp.server.tools.RunTestClassTool;
 import com.eclipse.mcp.server.tools.RunTestsTool;
+import com.eclipse.mcp.server.tools.SetCommitMessageTool;
 import com.eclipse.mcp.server.tools.StopJavaApplicationTool;
 import com.eclipse.mcp.server.tools.SourceActionsTool;
 import com.eclipse.mcp.server.tools.ThreadDumpTool;
@@ -80,6 +81,8 @@ public class ToolsCallHandler implements MCPRequestHandler {
         tools.put("thread_dump", new ThreadDumpTool());
         tools.put("get_source", new GetSourceTool());
         tools.put("type_hierarchy", new TypeHierarchyTool());
+        // created per call: the class needs EGit, an optional bundle, and must not load before it is used
+        tools.put("set_commit_message", arguments -> new SetCommitMessageTool().execute(arguments));
     }
 
     @Override
