@@ -86,14 +86,14 @@ public class ToolsListHandler implements MCPRequestHandler {
             "run_test_class",
             "Launch a single JUnit test class (optionally a specific method) in the Eclipse JUnit runner " +
             "and block until the session finishes. Before the launch the project is refreshed from disk and " +
-            "built, so the run sees the saved sources; only one such launch runs at a time (waitedMillis). " +
+            "built, so the run sees the saved sources. " +
             "Always uses Eclipse JDT's JUnit 6 loader (org.eclipse.jdt.junit.loader.junit6). Eclipse keeps " +
             "separate loaders for JUnit 5 and JUnit 6 — each loader's pre-launch check rejects mismatched " +
             "major versions, so a project must have JUnit 6 on its build path. " +
             "Returns the counts (passed/failed/errored/ignored/total), the tests that did not pass with their " +
             "failure traces (passed tests are only counted), the elapsed time, logFile (the console output of " +
             "the run: stdout, stderr, logging) and status: completed, timeout (the test JVM was ended), or " +
-            "jvm_exited (the JVM ended without a finished test session, e.g. it failed at startup; exitValue " +
+            "jvm_exited (the JVM ended without a finished test session: it failed at startup, a test called System.exit or it was stopped; exitValue " +
             "and logTail say why).",
             Map.of(
                 "type", "object",

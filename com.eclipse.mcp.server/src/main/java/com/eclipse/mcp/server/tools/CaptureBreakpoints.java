@@ -31,6 +31,8 @@ import org.eclipse.jdt.debug.core.IJavaBreakpoint;
 import org.eclipse.jdt.debug.core.IJavaBreakpointListener;
 import org.eclipse.jdt.debug.core.IJavaClassType;
 import org.eclipse.jdt.debug.core.IJavaDebugTarget;
+import org.eclipse.jdt.debug.core.IJavaExceptionBreakpoint;
+import org.eclipse.jdt.debug.core.IJavaExceptionBreakpoint.SuspendOnRecurrenceStrategy;
 import org.eclipse.jdt.debug.core.IJavaLineBreakpoint;
 import org.eclipse.jdt.debug.core.IJavaObject;
 import org.eclipse.jdt.debug.core.IJavaPrimitiveValue;
@@ -38,6 +40,7 @@ import org.eclipse.jdt.debug.core.IJavaStackFrame;
 import org.eclipse.jdt.debug.core.IJavaThread;
 import org.eclipse.jdt.debug.core.IJavaType;
 import org.eclipse.jdt.debug.core.IJavaValue;
+import org.eclipse.jdt.debug.core.IJavaVariable;
 import org.eclipse.jdt.debug.core.JDIDebugModel;
 import org.eclipse.jdt.debug.eval.EvaluationManager;
 import org.eclipse.jdt.debug.eval.IAstEvaluationEngine;
@@ -142,9 +145,17 @@ public final class CaptureBreakpoints implements IJavaBreakpointListener {
 
         // unregistered, on the workspace root: invisible in the Breakpoints view and in editors
         IResource root = ResourcesPlugin.getWorkspace().getRoot();
-        IJavaBreakpoint breakpoint = exception != null
-                ? JDIDebugModel.createExceptionBreakpoint(root, exception, true, true, false, false, new HashMap<>())
-                : JDIDebugModel.createLineBreakpoint(root, typeName, line, -1, -1, 0, false, new HashMap<>());
+        IJavaBreakpoint breakpoint;
+        if (exception != null) {
+            IJavaExceptionBreakpoint exceptionBreakpoint = JDIDebugModel.createExceptionBreakpoint(root, exception,
+                    true, true, false, false, new HashMap<>());
+            // left unconfigured, JDT's debug UI opens a modal "Repeated exception occurrence" dialog
+            // and holds the thread when an exception instance is seen a second time (a rethrow)
+            exceptionBreakpoint.setSuspendOnRecurrenceStrategy(SuspendOnRecurrenceStrategy.SKIP_RECURRENCES);
+            breakpoint = exceptionBreakpoint;
+        } else {
+            breakpoint = JDIDebugModel.createLineBreakpoint(root, typeName, line, -1, -1, 0, false, new HashMap<>());
+        }
         String location = exception != null ? "exception " + exception : typeName + ":" + line;
         Capture capture = new Capture(configurationName, location, breakpoint, targets, project, condition,
                 expressions, maxHits, new AtomicInteger());
@@ -257,6 +268,9 @@ public final class CaptureBreakpoints implements IJavaBreakpointListener {
         hit.put("breakpoint", capture.location());
         hit.put("time", LocalTime.now().format(HIT_TIME));
         hit.put("thread", thread.getName());
+        if (capture.breakpoint() instanceof IJavaExceptionBreakpoint exceptionBreakpoint) {
+            hit.put("exception", exceptionBreakpoint.getExceptionTypeName());
+        }
 
         IAstEvaluationEngine engine = capture.condition() == null && capture.expressions().isEmpty()
                 ? null
@@ -355,11 +369,20 @@ public final class CaptureBreakpoints implements IJavaBreakpointListener {
 
     private static Map<String, Object> values(IVariable[] variables) throws DebugException {
         Map<String, Object> values = new LinkedHashMap<>();
-        for (int i = 0; i < variables.length && i < MAX_FIELDS; i++) {
-            values.put(variables[i].getName(), render((IJavaValue) variables[i].getValue()));
+        int skipped = 0;
+        for (IVariable variable : variables) {
+            // constants and other static fields say nothing about this object and would fill the list
+            if (variable instanceof IJavaVariable javaVariable && javaVariable.isStatic()) {
+                continue;
+            }
+            if (values.size() < MAX_FIELDS) {
+                values.put(variable.getName(), render((IJavaValue) variable.getValue()));
+            } else {
+                skipped++;
+            }
         }
-        if (variables.length > MAX_FIELDS) {
-            values.put("…", (variables.length - MAX_FIELDS) + " more");
+        if (skipped > 0) {
+            values.put("…", skipped + " more");
         }
         return values;
     }

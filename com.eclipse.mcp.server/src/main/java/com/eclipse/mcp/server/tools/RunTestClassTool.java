@@ -83,9 +83,6 @@ public class RunTestClassTool implements Tool {
 	 */
 	private static final String LOADER_JUNIT6 = "org.eclipse.jdt.junit.loader.junit6";
 
-	/** One JUnit launch at a time: parallel launches hung, and they share the development database. */
-	private static final Object LAUNCH_LOCK = new Object();
-
 	/**
 	 * Refreshes and builds the project, launches the JUnit configuration and waits until the
 	 * session finishes, the test JVM ends or the timeout fires.
@@ -118,73 +115,77 @@ public class RunTestClassTool implements Tool {
 		String configName = "MCP-RunTestClass-" + projectName + "-" + className
 				+ (testMethod != null ? "-" + testMethod : "");
 
-		long queuedAt = System.currentTimeMillis();
-		synchronized (LAUNCH_LOCK) {
-			long waitedMillis = System.currentTimeMillis() - queuedAt;
+		IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(projectName);
+		if (!project.exists() || !project.isOpen()) {
+			throw new IllegalArgumentException("Project not found or not open: " + projectName);
+		}
+		// the run must see the sources on disk, also when the caller did not refresh
+		project.refreshLocal(IResource.DEPTH_INFINITE, new NullProgressMonitor());
+		RefreshWorkspaceTool.build();
 
-			IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(projectName);
-			if (!project.exists() || !project.isOpen()) {
-				throw new IllegalArgumentException("Project not found or not open: " + projectName);
+		Path logFile = LaunchLogs.testLogFile(configName);
+		ILaunchConfigurationWorkingCopy config = configuration(project, className, testMethod, configName);
+		config.setAttribute(IDebugUIConstants.ATTR_CAPTURE_IN_FILE, logFile.toString());
+		config.setAttribute(IDebugUIConstants.ATTR_APPEND_TO_FILE, false);
+		overrides.applyTo(config);
+
+		ResultCollector collector = new ResultCollector(configName);
+		JUnitCore.addTestRunListener(collector);
+		try {
+			// launched unsaved: a saved configuration per class and method fills the launch history
+			ILaunch launch = config.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor());
+			String status = await(collector, launch, timeoutSeconds);
+			// JDT also finishes the session of a JVM that dies in the middle of it (System.exit, a kill)
+			if (STATUS_COMPLETED.equals(status) && collector.sessionResult == Result.UNDEFINED) {
+				status = STATUS_JVM_EXITED;
 			}
-			// the run must see the sources on disk, also when the caller did not refresh
-			project.refreshLocal(IResource.DEPTH_INFINITE, new NullProgressMonitor());
-			RefreshWorkspaceTool.build();
 
-			Path logFile = LaunchLogs.testLogFile(configName);
-			ILaunchConfigurationWorkingCopy config = configuration(project, className, testMethod, configName);
-			config.setAttribute(IDebugUIConstants.ATTR_CAPTURE_IN_FILE, logFile.toString());
-			config.setAttribute(IDebugUIConstants.ATTR_APPEND_TO_FILE, false);
-			overrides.applyTo(config);
-
-			ResultCollector collector = new ResultCollector(configName);
-			JUnitCore.addTestRunListener(collector);
-			try {
-				// launched unsaved: a saved configuration per class and method fills the launch history
-				ILaunch launch = config.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor());
-				String status = await(collector, launch, timeoutSeconds);
-
-				Map<String, Object> result = new LinkedHashMap<>();
-				result.put("configurationName", configName);
-				result.put("projectName", projectName);
-				result.put("className", className);
-				result.put("testMethod", testMethod);
-				result.put("testKind", LOADER_JUNIT6);
-				result.put("launchMode", ILaunchManager.RUN_MODE);
-				result.put("status", status);
-				result.put("outcome", switch (status) {
-				case STATUS_COMPLETED -> String.valueOf(collector.sessionResult);
-				case STATUS_TIMEOUT -> "TIMEOUT";
-				default -> "JVM_EXITED";
-				});
-				int passed = collector.count(Result.OK);
-				int failed = collector.count(Result.FAILURE);
-				int errored = collector.count(Result.ERROR);
-				int ignored = collector.count(Result.IGNORED);
-				result.put("passed", passed);
-				result.put("failed", failed);
-				result.put("errored", errored);
-				result.put("ignored", ignored);
-				result.put("total", passed + failed + errored + ignored);
-				result.put("elapsedMillis", collector.elapsedMillis());
-				result.put("waitedMillis", waitedMillis);
-				result.put("tests", new ArrayList<>(collector.notPassed));
-				result.put("logFile", logFile.toString());
-				if (STATUS_TIMEOUT.equals(status)) {
-					result.put("timeoutSeconds", timeoutSeconds);
+			Map<String, Object> result = new LinkedHashMap<>();
+			result.put("configurationName", configName);
+			result.put("projectName", projectName);
+			result.put("className", className);
+			result.put("testMethod", testMethod);
+			result.put("testKind", LOADER_JUNIT6);
+			result.put("launchMode", ILaunchManager.RUN_MODE);
+			result.put("status", status);
+			result.put("outcome", switch (status) {
+			case STATUS_COMPLETED -> String.valueOf(collector.sessionResult);
+			case STATUS_TIMEOUT -> "TIMEOUT";
+			default -> "JVM_EXITED";
+			});
+			int passed = collector.count(Result.OK);
+			int failed = collector.count(Result.FAILURE);
+			int errored = collector.count(Result.ERROR);
+			int ignored = collector.count(Result.IGNORED);
+			result.put("passed", passed);
+			result.put("failed", failed);
+			result.put("errored", errored);
+			result.put("ignored", ignored);
+			result.put("total", passed + failed + errored + ignored);
+			result.put("elapsedMillis", collector.elapsedMillis());
+			result.put("tests", new ArrayList<>(collector.notPassed));
+			result.put("logFile", logFile.toString());
+			if (STATUS_TIMEOUT.equals(status)) {
+				result.put("timeoutSeconds", timeoutSeconds);
+			}
+			if (STATUS_JVM_EXITED.equals(status)) {
+				for (int i = 0; i < 20 && !launch.isTerminated(); i++) {
+					Thread.sleep(250);
 				}
-				if (STATUS_JVM_EXITED.equals(status)) {
-					for (IProcess process : launch.getProcesses()) {
+				for (IProcess process : launch.getProcesses()) {
+					if (process.isTerminated()) {
 						result.put("exitValue", process.getExitValue());
 					}
 				}
-				if (!STATUS_COMPLETED.equals(status) || passed + failed + errored + ignored == 0) {
-					result.put("logTail", LaunchLogs.tail(logFile, 40));
-				}
-				return result;
-			} finally {
-				JUnitCore.removeTestRunListener(collector);
 			}
+			if (!STATUS_COMPLETED.equals(status) || passed + failed + errored + ignored == 0) {
+				result.put("logTail", LaunchLogs.tail(logFile, 40));
+			}
+			return result;
+		} finally {
+			JUnitCore.removeTestRunListener(collector);
 		}
+
 	}
 
 	/**
