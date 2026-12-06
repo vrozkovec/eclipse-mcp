@@ -15,6 +15,7 @@ import com.eclipse.mcp.server.tools.FindTypeTool;
 import com.eclipse.mcp.server.tools.FormatCodeTool;
 import com.eclipse.mcp.server.tools.GetBuildStatusTool;
 import com.eclipse.mcp.server.tools.GetProblemsTool;
+import com.eclipse.mcp.server.tools.GetSourceTool;
 import com.eclipse.mcp.server.tools.ListProjectsTool;
 import com.eclipse.mcp.server.tools.ListRunningApplicationsTool;
 import com.eclipse.mcp.server.tools.MavenGoalTool;
@@ -32,6 +33,7 @@ import com.eclipse.mcp.server.tools.StopJavaApplicationTool;
 import com.eclipse.mcp.server.tools.SourceActionsTool;
 import com.eclipse.mcp.server.tools.ThreadDumpTool;
 import com.eclipse.mcp.server.tools.Tool;
+import com.eclipse.mcp.server.tools.TypeHierarchyTool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class ToolsCallHandler implements MCPRequestHandler {
@@ -76,6 +78,8 @@ public class ToolsCallHandler implements MCPRequestHandler {
         tools.put("get_breakpoint_hits", CaptureBreakpoints::hits);
         tools.put("remove_breakpoints", CaptureBreakpoints::remove);
         tools.put("thread_dump", new ThreadDumpTool());
+        tools.put("get_source", new GetSourceTool());
+        tools.put("type_hierarchy", new TypeHierarchyTool());
     }
 
     @Override

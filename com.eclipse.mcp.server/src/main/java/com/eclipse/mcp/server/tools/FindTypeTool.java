@@ -66,10 +66,11 @@ public class FindTypeTool implements Tool {
                     
                     if (type.getCompilationUnit() != null) {
                         result.put("fileName", type.getCompilationUnit().getElementName());
-                        result.put("filePath", type.getCompilationUnit().getResource().getFullPath().toString());
+                        result.put("filePath", type.getPath().toString());
                     } else if (type.getClassFile() != null) {
                         result.put("fileName", type.getClassFile().getElementName());
-                        result.put("filePath", type.getClassFile().getResource().getFullPath().toString());
+                        // a jar outside the workspace has no resource; the path is then the jar's file path
+                        result.put("filePath", type.getPath().toString());
                         result.put("isFromJar", true);
                     }
                     

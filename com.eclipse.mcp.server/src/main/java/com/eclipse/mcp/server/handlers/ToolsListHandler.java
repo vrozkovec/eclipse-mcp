@@ -737,6 +737,57 @@ public class ToolsListHandler implements MCPRequestHandler {
             )
         ));
 
+        tools.add(createTool(
+            "get_source",
+            "Get the source of a type as one project sees it. For a library type this is the source attached to the jar on "
+                + "that project's classpath, so it is the version the project runs (use it instead of unzipping a sources jar "
+                + "or reading a checkout of the library). With member, the source of the methods (all overloads) and the field "
+                + "of that name is returned inline. Without member, a library type's source file is written to "
+                + "/data/tmp/eclipse/sources/ and its path returned as file (read or grep it); a workspace type returns the "
+                + "path of its own file. jar names the archive a library type comes from.",
+            Map.of(
+                "type", "object",
+                "properties", Map.of(
+                    "projectName", Map.of(
+                        "type", "string",
+                        "description", "Name of the Eclipse project whose classpath decides which version of the type is meant"
+                    ),
+                    "typeName", Map.of(
+                        "type", "string",
+                        "description", "Fully qualified type name, e.g. 'org.apache.wicket.Component'; a nested type as 'pkg.Outer.Inner'"
+                    ),
+                    "member", Map.of(
+                        "type", "string",
+                        "description", "Name of a method or field of the type (a constructor by the type's simple name)"
+                    )
+                ),
+                "required", List.of("projectName", "typeName")
+            )
+        ));
+
+        tools.add(createTool(
+            "type_hierarchy",
+            "List the supertypes of a type and all its subtypes and implementors across the whole workspace (Eclipse's Type "
+                + "Hierarchy, F4): every project, indirect subtypes, anonymous classes ('Outer$1') and subtypes in jars. Use it "
+                + "instead of grepping for 'extends X' / 'implements X'. Each subtype has its file (or the jar's name); "
+                + "subtypeCount is the total, the list holds at most 300.",
+            Map.of(
+                "type", "object",
+                "properties", Map.of(
+                    "typeName", Map.of(
+                        "type", "string",
+                        "description", "Fully qualified name of the class or interface"
+                    ),
+                    "projectName", Map.of(
+                        "type", "string",
+                        "description", "Project to look the type up in. If omitted, the first project that has it is used "
+                            + "(a type declared in the workspace wins over one from a jar)."
+                    )
+                ),
+                "required", List.of("typeName")
+            )
+        ));
+
         Map<String, Object> result = new HashMap<>();
         result.put("tools", tools);
 
