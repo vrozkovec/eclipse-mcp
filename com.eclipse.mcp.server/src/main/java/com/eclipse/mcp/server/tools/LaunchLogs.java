@@ -1,6 +1,7 @@
 package com.eclipse.mcp.server.tools;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +12,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -27,10 +29,11 @@ final class LaunchLogs {
     static final Path LOG_DIRECTORY = Path.of("/data/tmp/eclipse");
 
     /** Number of per-launch log files that {@link #prune(Collection)} keeps. */
-    private static final int RETAINED_LOGS = 20;
+    private static final int RETAINED_LOGS = 100;
 
     private static final String PREFIX = "eclipse-java-app-";
     private static final String SUFFIX = ".log";
+    private static final Pattern ANSI_COLOUR = Pattern.compile("\u001B\\[[;\\d]*m");
     private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     private LaunchLogs() {
@@ -86,6 +89,48 @@ final class LaunchLogs {
         }
     }
 
+    /**
+     * Returns the console log of a JUnit launch configuration. It is one file per configuration,
+     * overwritten by each run, in a subdirectory that {@link #prune(Collection)} leaves alone.
+     *
+     * @param configurationName the name of the JUnit launch configuration
+     * @return the log file path; the file may not exist yet
+     * @throws IOException if the directory cannot be created
+     */
+    static Path testLogFile(String configurationName) throws IOException {
+        Path directory = Files.createDirectories(LOG_DIRECTORY.resolve("junit"));
+        return directory.resolve(fileNameSafe(configurationName) + SUFFIX);
+    }
+
+    /**
+     * Reads a launch log as lines of text without the ANSI colour sequences.
+     *
+     * @param logFile the log file
+     * @return its lines
+     * @throws IOException if the file cannot be read
+     */
+    static List<String> lines(Path logFile) throws IOException {
+        // bytes that are not valid UTF-8 become replacement characters instead of an exception
+        String text = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
+        return ANSI_COLOUR.matcher(text).replaceAll("").lines().toList();
+    }
+
+    /**
+     * Returns the last lines of a launch log, for results that explain a failed launch.
+     *
+     * @param logFile the log file
+     * @param count the number of lines
+     * @return the last {@code count} lines, or one line saying why the log could not be read
+     */
+    static List<String> tail(Path logFile, int count) {
+        try {
+            List<String> lines = lines(logFile);
+            return lines.subList(Math.max(0, lines.size() - count), lines.size());
+        } catch (IOException e) {
+            return List.of("(log not readable: " + e + ")");
+        }
+    }
+
     private static boolean isLaunchLog(Path file) {
         String name = file.getFileName().toString();
         return name.startsWith(PREFIX) && name.endsWith(SUFFIX) && Files.isRegularFile(file);
@@ -107,7 +152,7 @@ final class LaunchLogs {
      * Turns a launch configuration name into a file name part, e.g. {@code "shop - CZECHIA"} into
      * {@code "shop_-_CZECHIA"}.
      */
-    private static String fileNameSafe(String name) {
+    static String fileNameSafe(String name) {
         String safe = name.replaceAll("[^A-Za-z0-9._-]+", "_");
         return safe.isEmpty() ? "launch" : safe;
     }

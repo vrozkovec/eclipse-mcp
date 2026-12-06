@@ -4,7 +4,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.eclipse.ui.PlatformUI;
 
 /**
  * Lists the Java applications currently running from Eclipse — local Java applications, JUnit runs
@@ -15,7 +14,7 @@ public class ListRunningApplicationsTool implements Tool {
 
     @Override
     public Object execute(Map<String, Object> arguments) throws Exception {
-        return PlatformUI.getWorkbench().getDisplay().syncCall(this::listRunningApplications);
+        return listRunningApplications();
     }
 
     private Map<String, Object> listRunningApplications() {

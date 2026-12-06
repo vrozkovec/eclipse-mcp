@@ -85,12 +85,16 @@ public class ToolsListHandler implements MCPRequestHandler {
         tools.add(createTool(
             "run_test_class",
             "Launch a single JUnit test class (optionally a specific method) in the Eclipse JUnit runner " +
-            "and block until the session finishes (5-minute safety timeout). " +
+            "and block until the session finishes. Before the launch the project is refreshed from disk and " +
+            "built, so the run sees the saved sources; only one such launch runs at a time (waitedMillis). " +
             "Always uses Eclipse JDT's JUnit 6 loader (org.eclipse.jdt.junit.loader.junit6). Eclipse keeps " +
             "separate loaders for JUnit 5 and JUnit 6 — each loader's pre-launch check rejects mismatched " +
             "major versions, so a project must have JUnit 6 on its build path. " +
-            "Returns per-test outcomes (OK/FAILURE/ERROR/IGNORED) with failure traces, roll-up counts, " +
-            "elapsed time, and overall status (completed|timeout). Designed for fast tests (seconds).",
+            "Returns the counts (passed/failed/errored/ignored/total), the tests that did not pass with their " +
+            "failure traces (passed tests are only counted), the elapsed time, logFile (the console output of " +
+            "the run: stdout, stderr, logging) and status: completed, timeout (the test JVM was ended), or " +
+            "jvm_exited (the JVM ended without a finished test session, e.g. it failed at startup; exitValue " +
+            "and logTail say why).",
             Map.of(
                 "type", "object",
                 "properties", Map.of(
@@ -104,7 +108,21 @@ public class ToolsListHandler implements MCPRequestHandler {
                     ),
                     "testMethod", Map.of(
                         "type", "string",
-                        "description", "Specific test method to run within the class (optional). Provide just the method name, not 'Class.method'."
+                        "description", "Specific test method to run within the class (optional). Provide just the method name, not 'Class.method'. A name the class and its supertypes do not declare is an error."
+                    ),
+                    "vmArguments", Map.of(
+                        "type", "string",
+                        "description", "JVM arguments for this run, e.g. '-Dlocal=yeah -DgitBranch=staging'."
+                    ),
+                    "environment", Map.of(
+                        "type", "object",
+                        "additionalProperties", Map.of("type", "string"),
+                        "description", "Environment variables for this run, e.g. {\"FOO\": \"bar\"}."
+                    ),
+                    "timeoutSeconds", Map.of(
+                        "type", "integer",
+                        "description", "Seconds to wait for the session before the test JVM is ended",
+                        "default", 300
                     )
                 ),
                 "required", List.of("projectName", "className")
@@ -113,7 +131,7 @@ public class ToolsListHandler implements MCPRequestHandler {
 
         tools.add(createTool(
             "get_problems",
-            "Get compilation errors for a project",
+            "Get the compilation errors of a project (the first line of each message). refresh_workspace already returns them after its build.",
             Map.of(
                 "type", "object",
                 "properties", Map.of(
@@ -410,7 +428,7 @@ public class ToolsListHandler implements MCPRequestHandler {
 
         tools.add(createTool(
             "refresh_workspace",
-            "Refresh projects in the workspace (F5). If projectName is provided, only that project is refreshed. Otherwise all open projects are refreshed.",
+            "Refresh projects from disk (F5), build what changed and return when the build is done, so the class files match the saved sources: no polling of get_build_status is needed afterwards. With projectName only that project is refreshed and its errors are returned (errors, errorCount); without it all open projects are refreshed and only errorCount is returned.",
             Map.of(
                 "type", "object",
                 "properties", Map.of(
@@ -428,7 +446,10 @@ public class ToolsListHandler implements MCPRequestHandler {
                 + "Equivalent to Ctrl+F2 (Terminate) followed by F11 (Debug Last Launched). By default it first stops only the "
                 + "running instances of that configuration, so other Java applications keep running (see terminate). "
                 + "Each launch writes its console output to its own new file, returned as logFile: read that file, not the "
-                + "configuration's Output File. Optional one-off vmArguments / programArguments / environment apply to this "
+                + "configuration's Output File. With waitForLog the call returns once a log line matches (e.g. the server's "
+                + "'Started' line), so no loop over the log file is needed. Running instances are stopped for real first: a "
+                + "process that survives Terminate is killed, so its port is free. "
+                + "Optional one-off vmArguments / programArguments / environment apply to this "
                 + "launch only. The saved launch configuration is never modified: the tool launches an unsaved copy of it, "
                 + "which also means the launch is not added to Eclipse's launch history (F11, Run History).",
             Map.of(
@@ -461,6 +482,17 @@ public class ToolsListHandler implements MCPRequestHandler {
                         "additionalProperties", Map.of("type", "string"),
                         "description", "Environment variables for this launch only, e.g. {\"FOO\": \"bar\"}. Added to the configuration's own, "
                             + "replacing variables of the same name."
+                    ),
+                    "waitForLog", Map.of(
+                        "type", "string",
+                        "description", "Regular expression. The call waits until a line of the launch log contains a match and returns "
+                            + "it as waitForLog.line; if the process ends or timeoutSeconds pass first, it returns matched: false, "
+                            + "processEnded and the last 40 log lines."
+                    ),
+                    "timeoutSeconds", Map.of(
+                        "type", "integer",
+                        "description", "Seconds to wait for waitForLog",
+                        "default", 120
                     )
                 )
             )
@@ -468,7 +500,7 @@ public class ToolsListHandler implements MCPRequestHandler {
 
         tools.add(createTool(
             "get_build_status",
-            "Check whether Eclipse is currently building the workspace. Returns build-in-progress flag, auto-build status, and current error/warning counts. Useful for polling after clean_workspace to know when the build is complete.",
+            "Report what Eclipse is doing: build-in-progress flag, auto-build status, error/warning counts, the running jobs, and ui: whether the UI thread answers, the title of an open modal dialog, and the UI thread's stack when it is stuck. It never waits for the UI thread, so call it when another EclipseMCP call hangs. Not needed after refresh_workspace, which waits for the build itself.",
             Map.of(
                 "type", "object",
                 "properties", Map.of()
@@ -480,7 +512,8 @@ public class ToolsListHandler implements MCPRequestHandler {
             "Stop running Java applications (local apps, JUnit runs): all of them, or only the running instances of one launch "
                 + "configuration. External tools and other non-Java launches are left untouched; stopping all also leaves attached "
                 + "remote debug sessions attached. Equivalent to Ctrl+F2 (Terminate): stopped launches stay in the Debug view, so "
-                + "debug_relaunch can still relaunch them. The result lists the applications that are still running.",
+                + "debug_relaunch can still relaunch them. The call returns when the processes are gone (one that survives "
+                + "Terminate for 5 seconds is killed), so their ports are free. The result lists the applications that are still running.",
             Map.of(
                 "type", "object",
                 "properties", Map.of(
@@ -522,13 +555,23 @@ public class ToolsListHandler implements MCPRequestHandler {
 
         tools.add(createTool(
             "format_code",
-            "Format Java source files using Eclipse's code formatter with project-specific settings (e.g., EclipseCodeStyle.xml). Accepts a path to a single .java file or a directory (recursively).",
+            "Format Java source files using Eclipse's code formatter with project-specific settings (e.g., EclipseCodeStyle.xml). Only the lines that differ from git HEAD are formatted, so the rest of an existing file stays as committed; a file new to git is formatted as a whole. Returns files (changed), unchanged (count of files that needed nothing) and notFormattable (syntax errors).",
             Map.of(
                 "type", "object",
                 "properties", Map.of(
                     "path", Map.of(
                         "type", "string",
-                        "description", "Absolute filesystem path to a .java file or directory containing Java files"
+                        "description", "Absolute filesystem path to a .java file, or to a directory when recursive is true"
+                    ),
+                    "wholeFile", Map.of(
+                        "type", "boolean",
+                        "description", "Format every line, also the ones unchanged since git HEAD",
+                        "default", false
+                    ),
+                    "recursive", Map.of(
+                        "type", "boolean",
+                        "description", "Required to format every Java file below a directory",
+                        "default", false
                     )
                 ),
                 "required", List.of("path")
@@ -537,13 +580,18 @@ public class ToolsListHandler implements MCPRequestHandler {
 
         tools.add(createTool(
             "organize_imports",
-            "Organize imports in Java source files using Eclipse's import organizer with project-specific settings. Removes unused imports, adds missing ones, and sorts them according to project preferences. Accepts a path to a single .java file or a directory (recursively).",
+            "Organize imports in Java source files using Eclipse's import organizer with project-specific settings. Removes unused imports, adds missing ones, and sorts them according to project preferences. A simple name shared by several types (StringUtils, Predicate, Form) gets no import: the result lists it under ambiguous with its candidates; write that import by hand.",
             Map.of(
                 "type", "object",
                 "properties", Map.of(
                     "path", Map.of(
                         "type", "string",
-                        "description", "Absolute filesystem path to a .java file or directory containing Java files"
+                        "description", "Absolute filesystem path to a .java file, or to a directory when recursive is true"
+                    ),
+                    "recursive", Map.of(
+                        "type", "boolean",
+                        "description", "Required to organize the imports of every Java file below a directory",
+                        "default", false
                     )
                 ),
                 "required", List.of("path")

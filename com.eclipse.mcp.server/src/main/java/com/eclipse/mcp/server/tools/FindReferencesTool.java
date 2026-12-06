@@ -20,7 +20,6 @@ import org.eclipse.jdt.core.search.SearchParticipant;
 import org.eclipse.jdt.core.search.SearchPattern;
 import org.eclipse.jdt.core.search.SearchRequestor;
 import org.eclipse.core.resources.IProject;
-import org.eclipse.ui.PlatformUI;
 
 /**
  * MCP tool that finds all references to a Java element (type, method, or field)
@@ -41,13 +40,7 @@ public class FindReferencesTool implements Tool {
 
 		int searchFor = mapElementType(elementType);
 
-		return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
-			try {
-				return findReferences(elementName, searchFor, projectScope, caseSensitive);
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
-		});
+		return findReferences(elementName, searchFor, projectScope, caseSensitive);
 	}
 
 	private int mapElementType(String elementType) {

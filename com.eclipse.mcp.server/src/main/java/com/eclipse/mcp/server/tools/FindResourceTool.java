@@ -11,7 +11,6 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IResourceVisitor;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
-import org.eclipse.ui.PlatformUI;
 
 public class FindResourceTool implements Tool {
 
@@ -24,13 +23,7 @@ public class FindResourceTool implements Tool {
             throw new IllegalArgumentException("resourceName is required");
         }
         
-        return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
-            try {
-                return findResources(resourceName, fileExtension);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
+        return findResources(resourceName, fileExtension);
     }
     
     private List<Map<String, Object>> findResources(String resourceName, String fileExtension) throws CoreException {

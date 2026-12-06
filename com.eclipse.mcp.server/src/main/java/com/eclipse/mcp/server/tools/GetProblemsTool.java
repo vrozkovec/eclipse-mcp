@@ -10,7 +10,6 @@ import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
-import org.eclipse.ui.PlatformUI;
 
 public class GetProblemsTool implements Tool {
 
@@ -22,13 +21,7 @@ public class GetProblemsTool implements Tool {
             throw new IllegalArgumentException("projectName is required");
         }
         
-        return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
-            try {
-                return getProblems(projectName);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
+        return getProblems(projectName);
     }
     
     private Map<String, Object> getProblems(String projectName) throws CoreException {
@@ -37,6 +30,25 @@ public class GetProblemsTool implements Tool {
             throw new IllegalArgumentException("Project not found or not open: " + projectName);
         }
 
+        List<Map<String, Object>> errors = errorsOf(project);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("projectName", projectName);
+        result.put("errors", errors);
+        result.put("errorCount", errors.size());
+
+        return result;
+    }
+
+    /**
+     * Lists the error markers of a project. A message is cut to its first line: m2e puts whole
+     * stack traces into the messages of failed plugin executions.
+     *
+     * @param project an open project
+     * @return one map per error marker
+     * @throws CoreException if the markers cannot be read
+     */
+    static List<Map<String, Object>> errorsOf(IProject project) throws CoreException {
         List<Map<String, Object>> errors = new ArrayList<>();
 
         IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
@@ -49,7 +61,7 @@ public class GetProblemsTool implements Tool {
 
             Map<String, Object> error = new HashMap<>();
 
-            error.put("message", marker.getAttribute(IMarker.MESSAGE, ""));
+            error.put("message", marker.getAttribute(IMarker.MESSAGE, "").lines().findFirst().orElse(""));
             error.put("lineNumber", marker.getAttribute(IMarker.LINE_NUMBER, -1));
             error.put("charStart", marker.getAttribute(IMarker.CHAR_START, -1));
             error.put("charEnd", marker.getAttribute(IMarker.CHAR_END, -1));
@@ -67,12 +79,6 @@ public class GetProblemsTool implements Tool {
 
             errors.add(error);
         }
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("projectName", projectName);
-        result.put("errors", errors);
-        result.put("errorCount", errors.size());
-
-        return result;
+        return errors;
     }
 }

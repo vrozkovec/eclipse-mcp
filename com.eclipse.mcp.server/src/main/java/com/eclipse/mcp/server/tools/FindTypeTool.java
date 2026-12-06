@@ -16,7 +16,6 @@ import org.eclipse.jdt.core.search.SearchMatch;
 import org.eclipse.jdt.core.search.SearchParticipant;
 import org.eclipse.jdt.core.search.SearchPattern;
 import org.eclipse.jdt.core.search.SearchRequestor;
-import org.eclipse.ui.PlatformUI;
 
 public class FindTypeTool implements Tool {
 
@@ -29,13 +28,7 @@ public class FindTypeTool implements Tool {
             throw new IllegalArgumentException("typeName is required");
         }
         
-        return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
-            try {
-                return findTypes(typeName, caseSensitive);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
+        return findTypes(typeName, caseSensitive);
     }
     
     private List<Map<String, Object>> findTypes(String typeName, boolean caseSensitive) throws CoreException {

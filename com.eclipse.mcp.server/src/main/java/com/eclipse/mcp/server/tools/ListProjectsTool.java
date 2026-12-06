@@ -7,7 +7,6 @@ import java.util.Map;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
-import org.eclipse.ui.PlatformUI;
 
 /**
  * Lists all projects in the workspace with their name, location, and open status.
@@ -16,13 +15,7 @@ public class ListProjectsTool implements Tool {
 
     @Override
     public Object execute(Map<String, Object> arguments) throws Exception {
-        return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
-            try {
-                return listProjects();
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
+        return listProjects();
     }
 
     private Map<String, Object> listProjects() {

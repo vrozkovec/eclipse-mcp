@@ -1,10 +1,15 @@
 package com.eclipse.mcp.server.tools;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
@@ -17,16 +22,24 @@ import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.ToolFactory;
 import org.eclipse.jdt.core.formatter.CodeFormatter;
+import org.eclipse.jface.text.Document;
+import org.eclipse.jface.text.IRegion;
+import org.eclipse.jface.text.Region;
 import org.eclipse.text.edits.TextEdit;
 import org.eclipse.ui.PlatformUI;
 
 /**
  * Formats Java source files using Eclipse's code formatter with project-specific settings.
  *
- * <p>Accepts an absolute filesystem path to a {@code .java} file or a directory.
- * When a directory is given, all {@code .java} files within it are formatted recursively.</p>
+ * <p>Accepts an absolute filesystem path to a {@code .java} file, or to a directory together
+ * with {@code recursive: true}. Only the lines that differ from git HEAD are formatted, so an
+ * existing file keeps its other lines as committed; a file new to git, or {@code wholeFile:
+ * true}, is formatted as a whole.</p>
  */
 public class FormatCodeTool implements Tool {
+
+	/** A hunk header of {@code git diff -U0}; the groups are the first new line and the line count. */
+	private static final Pattern HUNK = Pattern.compile("^@@ -\\d+(?:,\\d+)? \\+(\\d+)(?:,(\\d+))? @@", Pattern.MULTILINE);
 
 	@Override
 	public Object execute(Map<String, Object> arguments) throws Exception {
@@ -36,7 +49,8 @@ public class FormatCodeTool implements Tool {
 		}
 		return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
 			try {
-				return formatPath(path);
+				return formatPath(path, Boolean.TRUE.equals(arguments.get("wholeFile")),
+						Boolean.TRUE.equals(arguments.get("recursive")));
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
@@ -46,7 +60,7 @@ public class FormatCodeTool implements Tool {
 	/**
 	 * Formats all Java files at the given path.
 	 */
-	private Map<String, Object> formatPath(String path) throws Exception {
+	private Map<String, Object> formatPath(String path, boolean wholeFile, boolean recursive) throws Exception {
 		String normalizedPath = Path.of(path).normalize().toString();
 		IProject project = resolveProject(normalizedPath);
 		if (!project.isOpen()) {
@@ -63,15 +77,26 @@ public class FormatCodeTool implements Tool {
 			throw new IllegalArgumentException("Resource not found in project: " + path);
 		}
 
+		if (resource instanceof IContainer && !recursive) {
+			throw new IllegalArgumentException(
+					"'" + path + "' is a directory; pass recursive: true to format every Java file below it");
+		}
+
 		List<ICompilationUnit> units = collectCompilationUnits(resource);
 		List<String> formattedFiles = new ArrayList<>();
-		int skipped = 0;
+		List<String> notFormattable = new ArrayList<>();
+		int unchanged = 0;
 
 		for (ICompilationUnit cu : units) {
-			if (formatCompilationUnit(cu)) {
+			// a file written outside Eclipse: without this the stale copy would be formatted
+			cu.getResource().refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
+			Boolean changed = formatCompilationUnit(cu, wholeFile);
+			if (changed == null) {
+				notFormattable.add(cu.getElementName());
+			} else if (changed) {
 				formattedFiles.add(cu.getElementName());
 			} else {
-				skipped++;
+				unchanged++;
 			}
 		}
 
@@ -79,28 +104,92 @@ public class FormatCodeTool implements Tool {
 		result.put("status", "formatted");
 		result.put("fileCount", formattedFiles.size());
 		result.put("files", formattedFiles);
-		result.put("skipped", skipped);
+		result.put("unchanged", unchanged);
+		if (!notFormattable.isEmpty()) {
+			result.put("notFormattable", notFormattable);
+		}
 		return result;
 	}
 
 	/**
 	 * Formats a single compilation unit using project-specific formatter settings.
 	 *
-	 * @return {@code true} if the file was modified, {@code false} if formatting produced no changes
+	 * @return {@code true} if the file was modified, {@code false} if nothing had to change,
+	 *         {@code null} if the formatter could not process the source (a syntax error)
 	 */
-	private boolean formatCompilationUnit(ICompilationUnit cu) throws Exception {
+	private Boolean formatCompilationUnit(ICompilationUnit cu, boolean wholeFile) throws Exception {
 		Map<String, String> options = cu.getJavaProject().getOptions(true);
 		CodeFormatter formatter = ToolFactory.createCodeFormatter(options);
 		String source = cu.getBuffer().getContents();
-		TextEdit edit = formatter.format(CodeFormatter.K_COMPILATION_UNIT, source, 0, source.length(), 0, "\n");
+		IRegion[] regions = wholeFile ? null : changedRegions(cu, source);
+		if (regions == null) {
+			regions = new IRegion[] { new Region(0, source.length()) };
+		} else if (regions.length == 0) {
+			return false;
+		}
+		TextEdit edit = formatter.format(CodeFormatter.K_COMPILATION_UNIT | CodeFormatter.F_INCLUDE_COMMENTS,
+				source, regions, 0, "\n");
 
-		if (edit == null || !edit.hasChildren() && edit.getLength() == 0) {
+		if (edit == null) {
+			return null;
+		}
+		if (!edit.hasChildren() && edit.getLength() == 0) {
 			return false;
 		}
 
 		cu.applyTextEdit(edit, new NullProgressMonitor());
 		cu.save(new NullProgressMonitor(), true);
 		return true;
+	}
+
+	/**
+	 * Returns the regions of the lines that differ from git HEAD, so that formatting leaves the
+	 * rest of an existing file as committed.
+	 *
+	 * @return the changed regions (none if the file equals HEAD), or {@code null} when the whole
+	 *         file is to be formatted: it is new to git or not in a git repository
+	 */
+	private static IRegion[] changedRegions(ICompilationUnit cu, String source) throws Exception {
+		File file = cu.getResource().getLocation().toFile();
+		String diff = git(file, "diff", "-U0", "--no-color", "HEAD", "--", file.getName());
+		if (diff == null) {
+			return null;
+		}
+		if (diff.isEmpty()) {
+			// an untracked file has no diff either
+			return git(file, "ls-files", "--error-unmatch", "--", file.getName()) == null ? null : new IRegion[0];
+		}
+
+		Document document = new Document(source);
+		List<IRegion> regions = new ArrayList<>();
+		Matcher hunk = HUNK.matcher(diff);
+		while (hunk.find()) {
+			int firstLine = Integer.parseInt(hunk.group(1));
+			int lineCount = hunk.group(2) == null ? 1 : Integer.parseInt(hunk.group(2));
+			if (lineCount == 0) {
+				continue; // lines were only removed
+			}
+			int start = document.getLineOffset(firstLine - 1);
+			IRegion lastLine = document.getLineInformation(firstLine + lineCount - 2);
+			regions.add(new Region(start, lastLine.getOffset() + lastLine.getLength() - start));
+		}
+		return regions.toArray(IRegion[]::new);
+	}
+
+	/**
+	 * Runs git in the file's directory.
+	 *
+	 * @return its output, or {@code null} when git fails (no repository, no HEAD, untracked file)
+	 */
+	private static String git(File file, String... arguments) throws IOException, InterruptedException {
+		List<String> command = new ArrayList<>(List.of("git"));
+		command.addAll(List.of(arguments));
+		Process process = new ProcessBuilder(command)
+				.directory(file.getParentFile())
+				.redirectError(ProcessBuilder.Redirect.DISCARD)
+				.start();
+		String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		return process.waitFor() == 0 ? output : null;
 	}
 
 	/**

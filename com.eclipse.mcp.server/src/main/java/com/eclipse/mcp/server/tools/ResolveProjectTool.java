@@ -7,7 +7,6 @@ import java.util.Map;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
-import org.eclipse.ui.PlatformUI;
 
 /**
  * Resolves an absolute filesystem path to the Eclipse workspace project that contains it.
@@ -25,13 +24,7 @@ public class ResolveProjectTool implements Tool {
             throw new IllegalArgumentException("Required parameter 'path' is missing");
         }
 
-        return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
-            try {
-                return resolveProject(path);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
+        return resolveProject(path);
     }
 
     /**

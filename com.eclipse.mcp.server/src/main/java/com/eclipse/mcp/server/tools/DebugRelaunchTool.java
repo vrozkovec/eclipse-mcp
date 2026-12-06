@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.NullProgressMonitor;
@@ -18,7 +19,6 @@ import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
 import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.debug.ui.IDebugUIConstants;
 import org.eclipse.jdt.launching.IJavaLaunchConfigurationConstants;
-import org.eclipse.ui.PlatformUI;
 
 /**
  * Relaunches a launch configuration in debug mode: the most recently launched one, or the one
@@ -46,20 +46,18 @@ public class DebugRelaunchTool implements Tool {
 
     @Override
     public Object execute(Map<String, Object> arguments) throws Exception {
-        // Validated before the UI-thread call so bad input surfaces as a plain error message
         RunOverrides overrides = RunOverrides.from(arguments);
         TerminateScope terminateScope = TerminateScope.from(arguments);
-        return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
-            try {
-                return stopAndRelaunchDebug(arguments, overrides, terminateScope);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
+        Pattern waitForLog = arguments.get("waitForLog") instanceof String regex && !regex.isBlank()
+                ? Pattern.compile(regex)
+                : null;
+        int timeoutSeconds = arguments.get("timeoutSeconds") instanceof Number number ? number.intValue() : 120;
+
+        return stopAndRelaunchDebug(arguments, overrides, terminateScope, waitForLog, timeoutSeconds);
     }
 
     private Map<String, Object> stopAndRelaunchDebug(Map<String, Object> arguments, RunOverrides overrides,
-            TerminateScope terminateScope) throws Exception {
+            TerminateScope terminateScope, Pattern waitForLog, int timeoutSeconds) throws Exception {
         ILaunchManager manager = DebugPlugin.getDefault().getLaunchManager();
         ILaunch[] launches = manager.getLaunches();
         List<ILaunch> running = JavaLaunches.running();
@@ -150,6 +148,9 @@ public class DebugRelaunchTool implements Tool {
         result.put("launchType", lastConfig.getType().getName());
         if (logFile != null) {
             result.put("logFile", logFile.toString());
+            if (waitForLog != null) {
+                result.put("waitForLog", awaitLogLine(newLaunch, logFile, waitForLog, timeoutSeconds));
+            }
         }
         if (logFileError != null) {
             result.put("logFileError", logFileError);
@@ -176,9 +177,52 @@ public class DebugRelaunchTool implements Tool {
     private List<String> getConfigurationNames(ILaunchManager manager) throws Exception {
         List<String> names = new ArrayList<>();
         for (ILaunchConfiguration config : manager.getLaunchConfigurations()) {
-            names.add(config.getName());
+            // the JUnit configurations that run_test_class saved in older versions
+            if (!config.getName().startsWith("MCP-")) {
+                names.add(config.getName());
+            }
         }
         return names;
+    }
+
+    /**
+     * Polls the launch log until a line matches, the process ends or the time runs out, so the
+     * caller needs no loop of its own to learn that the application has started.
+     *
+     * @param launch the new launch
+     * @param logFile the console log of the launch
+     * @param pattern the regular expression to find in a line
+     * @param timeoutSeconds how long to wait
+     * @return {@code matched} with the matching {@code line}, or {@code processEnded} and the
+     *         log's {@code tail}
+     * @throws InterruptedException if the wait is interrupted
+     */
+    private static Map<String, Object> awaitLogLine(ILaunch launch, Path logFile, Pattern pattern,
+            int timeoutSeconds) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
+        Map<String, Object> outcome = new LinkedHashMap<>();
+        while (true) {
+            // read before the log, so the lines written just before the end are still seen
+            boolean ended = launch.isTerminated();
+            String line = null;
+            try {
+                line = LaunchLogs.lines(logFile).stream().filter(l -> pattern.matcher(l).find()).findFirst().orElse(null);
+            } catch (IOException e) {
+                // not written yet
+            }
+            if (line != null) {
+                outcome.put("matched", true);
+                outcome.put("line", line);
+                return outcome;
+            }
+            if (ended || System.currentTimeMillis() > deadline) {
+                outcome.put("matched", false);
+                outcome.put("processEnded", ended);
+                outcome.put("tail", LaunchLogs.tail(logFile, 40));
+                return outcome;
+            }
+            Thread.sleep(500);
+        }
     }
 
     private static List<Map<String, Object>> describe(List<ILaunch> launches) {
@@ -279,7 +323,7 @@ public class DebugRelaunchTool implements Tool {
      * @param programArguments program arguments appended after the configuration's own, or {@code null}
      * @param environment      environment variables merged over the configuration's own, never {@code null}
      */
-    private record RunOverrides(String vmArguments, String programArguments, Map<String, String> environment) {
+    record RunOverrides(String vmArguments, String programArguments, Map<String, String> environment) {
 
         /**
          * Reads the optional {@code vmArguments}, {@code programArguments} and {@code environment}

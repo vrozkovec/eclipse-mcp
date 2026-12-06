@@ -19,16 +19,16 @@ This plugin exposes **25 tools** through the MCP protocol, covering code search,
 |------|-------------|--------------------|
 | `list_projects` | List all projects in the workspace with name, location, and open status | — |
 | `resolve_project` | Resolve a filesystem path to its containing Eclipse project | — |
-| `refresh_workspace` | Refresh projects (picks up external file changes) | F5 |
+| `refresh_workspace` | Refresh projects from disk, build what changed, return when the build is done; lists the errors of a named project | F5 |
 | `clean_workspace` | Clean/rebuild projects; optional `mavenClean` runs `mvn clean` first, then refresh + clean of the project and its nested modules twice (the second round compiles sources regenerated during the first rebuild, e.g. JPA metamodels), blocking until the rebuild is done | Project > Clean |
-| `get_problems` | Get compilation errors/warnings for a project | Problems view |
-| `get_build_status` | Check if Eclipse is currently building; includes error/warning counts | — |
+| `get_problems` | Get the compilation errors of a project (first line of each message) | Problems view |
+| `get_build_status` | What Eclipse is doing: build flag, error/warning counts, running jobs, and `ui` (does the UI thread answer, open modal dialog, its stack when stuck). Never waits for the UI thread | — |
 
 ### Code Quality
 | Tool | Description | Eclipse Equivalent |
 |------|-------------|--------------------|
-| `organize_imports` | Remove unused imports, add missing ones, sort per project settings | Ctrl+Shift+O |
-| `format_code` | Format Java source files using project-specific formatter settings | Ctrl+Shift+F |
+| `organize_imports` | Remove unused imports, add missing ones, sort per project settings. Names shared by several types get no import and are returned as `ambiguous` with their candidates. A directory needs `recursive: true` | Ctrl+Shift+O |
+| `format_code` | Format Java source files using project-specific formatter settings. Only the lines changed against git HEAD, unless the file is new to git or `wholeFile: true`. A directory needs `recursive: true` | Ctrl+Shift+F |
 | `cleanup_code` | Apply Source > Clean Up rules (@Override, lambdas, pattern matching, etc.) | Source > Clean Up |
 
 ### Source Actions & Refactoring
@@ -43,12 +43,12 @@ This plugin exposes **25 tools** through the MCP protocol, covering code search,
 | Tool | Description | Eclipse Equivalent |
 |------|-------------|--------------------|
 | `run_tests` | Run JUnit tests for a project, package, or class | — |
-| `run_test_class` | Run a single test class (or method) and return per-test results | — |
-| `debug_relaunch` | Relaunch the last (or named) config in debug mode. First stops only the running instances of that config (`terminate`: `same` by default, `all`, `none`); without a name it refuses while apps of several configs run. Each launch logs to its own file, returned as `logFile`. Optional one-off `vmArguments` / `programArguments` (appended) and `environment` (merged) apply to that run only; the saved config is never modified | Ctrl+F2, F11 |
-| `stop_java_application` | Stop all running Java applications, or only the instances of one `configurationName`. Stopping all leaves attached remote debug sessions alone; stopped launches stay in the Debug view | Ctrl+F2 |
+| `run_test_class` | Refresh and build the project, run a single test class (or method), return the counts, the tests that did not pass and the console `logFile`. Optional `vmArguments`, `environment`, `timeoutSeconds`. Answers `jvm_exited` at once when the test JVM dies; ends the JVM at the timeout. One launch at a time | — |
+| `debug_relaunch` | Relaunch the last (or named) config in debug mode. First stops only the running instances of that config (`terminate`: `same` by default, `all`, `none`); without a name it refuses while apps of several configs run. Each launch logs to its own file, returned as `logFile`. Optional one-off `vmArguments` / `programArguments` (appended) and `environment` (merged) apply to that run only; the saved config is never modified. `waitForLog` (regex) makes the call return when a log line matches, the process ends or `timeoutSeconds` pass | Ctrl+F2, F11 |
+| `stop_java_application` | Stop all running Java applications, or only the instances of one `configurationName`. Stopping all leaves attached remote debug sessions alone; stopped launches stay in the Debug view. Returns when the processes are gone; one that survives Terminate for 5 s is killed | Ctrl+F2 |
 | `list_running_applications` | List running Java applications: configuration name, launch type and mode, PID, start time and log file | Debug view |
 
-`debug_relaunch` points each launch's console output at a fresh `/data/tmp/eclipse/eclipse-java-app-<yyyyMMdd-HHmmss>-<config>.log` instead of the configuration's own Output File, so apps running side by side never share a log. The newest 20 of these files are kept; logs of running apps are never deleted.
+`debug_relaunch` points each launch's console output at a fresh `/data/tmp/eclipse/eclipse-java-app-<yyyyMMdd-HHmmss>-<config>.log` instead of the configuration's own Output File, so apps running side by side never share a log. The newest 100 of these files are kept; logs of running apps are never deleted. `run_test_class` writes the console of a run to `/data/tmp/eclipse/junit/<configuration>.log`, one file per test configuration, overwritten by the next run.
 
 ### Maven Integration
 | Tool | Description |
@@ -76,7 +76,7 @@ Claude Code doesn't support raw TCP. The `mcp-bridge.py` script bridges stdio to
 claude mcp add --transport stdio EclipseMCP -- python3 /path/to/eclipse-mcp/mcp-bridge.py
 ```
 
-The bridge connects to `localhost:8099` and forwards messages bidirectionally. Requires Eclipse to be running with the plugin installed.
+The bridge connects to `localhost:8099` and forwards messages bidirectionally. Eclipse must be running with the plugin installed when the session starts. When Eclipse restarts later, the bridge reconnects by itself; calls made meanwhile are answered with an error.
 
 ## Building
 
@@ -132,7 +132,7 @@ eclipse-mcp/
 ## Adding New Tools
 
 1. Implement the `Tool` interface in `com.eclipse.mcp.server.tools`
-2. Wrap Eclipse API calls in `PlatformUI.getWorkbench().getDisplay().syncCall()`
+2. Use `PlatformUI.getWorkbench().getDisplay().syncCall()` only for code that needs the UI thread (editing tools, refactorings, SWT). Resource, search and launch APIs run on the request thread: a tool that waits on the UI thread blocks every other session and Eclipse's own UI
 3. Register the tool in `ToolsCallHandler.registerTools()`
 4. Add JSON Schema definition in `ToolsListHandler.handle()`
 

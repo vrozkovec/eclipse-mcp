@@ -2,7 +2,9 @@ package com.eclipse.mcp.server.tools;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -16,14 +18,16 @@ import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.manipulation.OrganizeImportsOperation;
+import org.eclipse.jdt.core.manipulation.OrganizeImportsOperation.IChooseImportQuery;
+import org.eclipse.jdt.core.search.TypeNameMatch;
 import org.eclipse.ui.PlatformUI;
 
 /**
  * Organizes imports in Java source files using Eclipse's import organizer with project-specific settings.
  *
- * <p>Accepts an absolute filesystem path to a {@code .java} file or a directory.
- * When a directory is given, imports are organized in all {@code .java} files recursively.
- * Ambiguous imports are auto-resolved by picking the first match.</p>
+ * <p>Accepts an absolute filesystem path to a {@code .java} file, or to a directory together
+ * with {@code recursive: true}. A simple name that several types on the classpath share gets no
+ * import; the result lists it with its candidates, so the caller writes that import itself.</p>
  */
 public class OrganizeImportsTool implements Tool {
 
@@ -35,7 +39,7 @@ public class OrganizeImportsTool implements Tool {
 		}
 		return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
 			try {
-				return organizePath(path);
+				return organizePath(path, Boolean.TRUE.equals(arguments.get("recursive")));
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
@@ -45,7 +49,7 @@ public class OrganizeImportsTool implements Tool {
 	/**
 	 * Organizes imports for all Java files at the given path.
 	 */
-	private Map<String, Object> organizePath(String path) throws Exception {
+	private Map<String, Object> organizePath(String path, boolean recursive) throws Exception {
 		String normalizedPath = Path.of(path).normalize().toString();
 		IProject project = resolveProject(normalizedPath);
 		if (!project.isOpen()) {
@@ -62,15 +66,22 @@ public class OrganizeImportsTool implements Tool {
 			throw new IllegalArgumentException("Resource not found in project: " + path);
 		}
 
+		if (resource instanceof IContainer && !recursive) {
+			throw new IllegalArgumentException("'" + path
+					+ "' is a directory; pass recursive: true to organize the imports of every Java file below it");
+		}
+
 		List<ICompilationUnit> units = collectCompilationUnits(resource);
 		List<String> organizedFiles = new ArrayList<>();
-		int skipped = 0;
+		Map<String, Map<String, List<String>>> ambiguous = new LinkedHashMap<>();
 
 		for (ICompilationUnit cu : units) {
-			if (organizeCompilationUnit(cu)) {
-				organizedFiles.add(cu.getElementName());
-			} else {
-				skipped++;
+			// a file written outside Eclipse: without this the stale copy would be organized
+			cu.getResource().refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
+			Map<String, List<String>> ambiguousNames = organizeCompilationUnit(cu);
+			organizedFiles.add(cu.getElementName());
+			if (!ambiguousNames.isEmpty()) {
+				ambiguous.put(cu.getElementName(), ambiguousNames);
 			}
 		}
 
@@ -78,26 +89,36 @@ public class OrganizeImportsTool implements Tool {
 		result.put("status", "organized");
 		result.put("fileCount", organizedFiles.size());
 		result.put("files", organizedFiles);
-		result.put("skipped", skipped);
+		if (!ambiguous.isEmpty()) {
+			result.put("ambiguous", ambiguous);
+		}
 		return result;
 	}
 
 	/**
 	 * Organizes imports in a single compilation unit.
 	 *
-	 * @return {@code true} if the operation ran successfully, {@code false} if skipped
+	 * @return the simple names that got no import because several types share them, each with
+	 *         the fully qualified candidates
 	 */
-	private boolean organizeCompilationUnit(ICompilationUnit cu) throws Exception {
+	private Map<String, List<String>> organizeCompilationUnit(ICompilationUnit cu) throws Exception {
+		Map<String, List<String>> ambiguous = new LinkedHashMap<>();
+		IChooseImportQuery reportChoices = (openChoices, ranges) -> {
+			for (TypeNameMatch[] choices : openChoices) {
+				ambiguous.put(choices[0].getSimpleTypeName(),
+						Arrays.stream(choices).map(TypeNameMatch::getFullyQualifiedName).toList());
+			}
+			return new TypeNameMatch[0];
+		};
 		OrganizeImportsOperation op = new OrganizeImportsOperation(
 				cu,
 				null,  // no pre-parsed AST — let it parse fresh
 				true,  // ignoreLowerCaseNames
 				true,  // save after organizing
 				true,  // allowSyntaxErrors
-				null   // chooseImportQuery — null means auto-resolve (pick first match)
-		);
+				reportChoices);
 		op.run(new NullProgressMonitor());
-		return true;
+		return ambiguous;
 	}
 
 	/**

@@ -8,6 +8,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.variables.VariablesPlugin;
@@ -36,6 +39,9 @@ final class JavaLaunches {
     private static final String JUNIT_LAUNCH_TYPE = "org.eclipse.jdt.junit.launchconfig";
 
     private static final DateTimeFormatter LAUNCHED_AT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
+
+    private static final long EXIT_WAIT_MILLIS = 5000;
+    private static final long KILL_WAIT_MILLIS = 2000;
 
     private JavaLaunches() {
     }
@@ -101,19 +107,56 @@ final class JavaLaunches {
     }
 
     /**
-     * Terminates the given launches.
+     * Terminates the given launches and waits until their processes are gone, so the ports they
+     * held are free when this returns. A process that outlives Eclipse's terminate is killed.
      *
      * @param launches the launches to terminate
      * @return the configuration names of the terminated launches
-     * @throws DebugException if a launch cannot be terminated
+     * @throws DebugException if a launch without a local process cannot be terminated
+     * @throws IllegalStateException if a process survives the kill
      */
     static List<String> terminate(List<ILaunch> launches) throws DebugException {
         List<String> names = new ArrayList<>();
+        List<ProcessHandle> processes = new ArrayList<>();
         for (ILaunch launch : launches) {
-            launch.terminate();
+            Long pid = processId(launch);
+            try {
+                launch.terminate();
+            } catch (DebugException e) {
+                if (pid == null) {
+                    throw e;
+                }
+                // "Terminate failed": the process is killed below
+            }
             names.add(configurationName(launch));
+            if (pid != null) {
+                ProcessHandle.of(pid).ifPresent(processes::add);
+            }
+        }
+
+        // Eclipse reports a launch as terminated while its JVM can still hold the port
+        long deadline = System.currentTimeMillis() + EXIT_WAIT_MILLIS;
+        for (ProcessHandle process : processes) {
+            if (!exited(process, deadline - System.currentTimeMillis())) {
+                process.destroyForcibly();
+                if (!exited(process, KILL_WAIT_MILLIS)) {
+                    throw new IllegalStateException("Process " + process.pid() + " survived the kill; stop it by hand");
+                }
+            }
         }
         return names;
+    }
+
+    private static boolean exited(ProcessHandle process, long timeoutMillis) {
+        try {
+            process.onExit().get(Math.max(timeoutMillis, 1), TimeUnit.MILLISECONDS);
+            return true;
+        } catch (TimeoutException e) {
+            return false;
+        } catch (InterruptedException | ExecutionException e) {
+            Thread.currentThread().interrupt();
+            return !process.isAlive();
+        }
     }
 
     /**
@@ -206,7 +249,7 @@ final class JavaLaunches {
     /**
      * Returns the operating system process id of the launch's first process that reports one.
      */
-    private static Long processId(ILaunch launch) {
+    static Long processId(ILaunch launch) {
         for (IProcess process : launch.getProcesses()) {
             String pid = process.getAttribute(IProcess.ATTR_PROCESS_ID);
             if (pid != null) {

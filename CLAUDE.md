@@ -55,7 +55,7 @@ eclipse-mcp/
 │       │   ├── MoveElementTool.java           # Move class to another package (Alt+Shift+V)
 │       │   ├── JavaElementSelector.java       # Resolves 'pkg.Type#member' selectors to JDT elements
 │       │   ├── RefactoringRunner.java         # Shared LTK run sequence (conditions -> change -> perform)
-│       │   ├── MavenGoalTool.java             # Maven goal execution [stub]
+│       │   ├── MavenGoalTool.java             # Maven goal execution
 │       │   └── MavenUpdateProjectTool.java    # Maven project refresh
 │       ├── protocol/
 │       │   ├── MCPMessage.java       # JSON-RPC 2.0 message (Jackson annotations)
@@ -71,7 +71,7 @@ eclipse-mcp/
 └── pom.xml                          # Parent POM (Tycho reactor)
 ```
 
-## MCP Tools (11 total)
+## MCP Tools (the full list is in README.md)
 
 ### Fully implemented
 
@@ -103,10 +103,13 @@ eclipse-mcp/
 
 ### UI thread requirement
 
-All Eclipse JDT/M2E API calls must run on the UI thread. Every tool wraps its logic in:
+Only code that needs the UI thread runs on it (the editing tools, refactorings, SWT access):
 ```java
 PlatformUI.getWorkbench().getDisplay().syncCall(() -> { ... });
 ```
+Resource, marker, search and launch APIs are thread-safe and run on the request thread. A tool
+that waits on the UI thread blocks every other session's calls and Eclipse's own UI, so never
+do slow work (refresh, build, launch, waiting) inside `syncCall`.
 
 ### Claude Code integration
 
@@ -138,7 +141,7 @@ tail -f /data/tmp/eclipse-mcp.log
 ### Adding a new tool
 
 1. Create `YourTool.java` in `tools/` implementing `Tool` interface
-2. Wrap Eclipse API calls in `PlatformUI.getWorkbench().getDisplay().syncCall()`
+2. Use `PlatformUI.getWorkbench().getDisplay().syncCall()` only for code that needs the UI thread (editing tools, refactorings, SWT). Resource, search and launch APIs run on the request thread: a tool that waits on the UI thread blocks every other session and Eclipse's own UI
 3. Return `Map<String, Object>` or `List<Map<String, Object>>`
 4. Register in `ToolsCallHandler.registerTools()`: `tools.put("your_tool", new YourTool())`
 5. Add JSON Schema definition in `ToolsListHandler.handle()`
@@ -153,7 +156,7 @@ Tool results are automatically wrapped by `ToolsCallHandler` into the MCP-compli
 
 ### Common issues
 
-- Eclipse APIs require UI thread — always use `syncCall()`
+- A hanging call: `get_build_status` never waits for the UI thread and reports a modal dialog or the UI thread's stack
 - `ASTParser.setResolveBindings(true)` requires a built project; unresolved bindings return null
 - `SearchPattern.createPattern()` returns null for invalid patterns — check before calling `search()`
 - Jackson `is*()` methods on model classes get serialized as boolean properties — use `@JsonIgnore`

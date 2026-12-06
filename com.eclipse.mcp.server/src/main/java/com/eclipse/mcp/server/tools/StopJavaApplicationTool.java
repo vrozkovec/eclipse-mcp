@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.eclipse.debug.core.ILaunch;
-import org.eclipse.ui.PlatformUI;
 
 /**
  * Stops running Java applications in the workspace: all of them, or the running instances of one
@@ -25,15 +24,8 @@ public class StopJavaApplicationTool implements Tool {
 
     @Override
     public Object execute(Map<String, Object> arguments) throws Exception {
-        // Validated before the UI-thread call so bad input surfaces as a plain error message
         String configurationName = optionalConfigurationName(arguments);
-        return PlatformUI.getWorkbench().getDisplay().syncCall(() -> {
-            try {
-                return stopJavaApplications(configurationName);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
+        return stopJavaApplications(configurationName);
     }
 
     private Map<String, Object> stopJavaApplications(String configurationName) throws Exception {
