@@ -530,7 +530,9 @@ public class ToolsListHandler implements MCPRequestHandler {
             "list_running_applications",
             "List the Java applications currently running from Eclipse (local apps, JUnit runs, remote debug sessions) without "
                 + "starting or stopping anything. Each entry has configurationName, launchType, launchMode (run/debug), pid, "
-                + "launchedAt and logFile, the file its console output is written to. Pass configurationName to "
+                + "launchedAt and logFile, the file its console output is written to. A debug launch that took a hot code "
+                + "replace also has hotSwap: when the last one happened and its result (succeeded; failed: the application "
+                + "still runs the old code and needs a relaunch; obsoleteMethods). Pass configurationName to "
                 + "stop_java_application or debug_relaunch.",
             Map.of(
                 "type", "object",
@@ -623,6 +625,115 @@ public class ToolsListHandler implements MCPRequestHandler {
                     )
                 ),
                 "required", List.of("packageName", "newPackageName")
+            )
+        ));
+
+        tools.add(createTool(
+            "add_breakpoint",
+            "Set a breakpoint that records and continues, in the running debug launches of one configuration (start the "
+                + "application with debug_relaunch). A hit never suspends anything: it records the thread, the top 15 stack "
+                + "frames, the local variables and the fields of 'this' in the top frame, and the given expressions, then the "
+                + "program runs on. Read the hits with get_breakpoint_hits. The breakpoint exists only in that launch: other "
+                + "applications never hit it and it does not show in Eclipse's Breakpoints view. Give typeName and line for a "
+                + "line breakpoint, or exception for every throw of that exception type (caught or uncaught, subclasses included). "
+                + "Recorded values call no method of the program: primitives, strings, boxed values and enum constants show their "
+                + "value, any other object shows as 'Type (id=n)'. Put what must be called into expressions, e.g. "
+                + "'order.getCustomer().getName()', 'list.size()', 'String.valueOf(entity)'.",
+            Map.of(
+                "type", "object",
+                "properties", Map.of(
+                    "configurationName", Map.of(
+                        "type", "string",
+                        "description", "Name of the launch configuration whose running debug launches get the breakpoint"
+                    ),
+                    "typeName", Map.of(
+                        "type", "string",
+                        "description", "Fully qualified name of the top-level class of the source file, e.g. 'com.example.OrderService'. "
+                            + "Lines inside its nested, anonymous and lambda code are found through it."
+                    ),
+                    "line", Map.of(
+                        "type", "integer",
+                        "description", "Line number in the source file (1-based). It must hold executable code."
+                    ),
+                    "exception", Map.of(
+                        "type", "string",
+                        "description", "Fully qualified exception type, e.g. 'java.lang.IllegalStateException'. Instead of typeName and line."
+                    ),
+                    "condition", Map.of(
+                        "type", "string",
+                        "description", "Java boolean expression evaluated in the frame of the hit; only hits where it is true are recorded. "
+                            + "An error in it is reported in the hit instead of stopping the program."
+                    ),
+                    "expressions", Map.of(
+                        "type", "array",
+                        "items", Map.of("type", "string"),
+                        "description", "Java expressions evaluated in the frame of the hit, each reported with its value or its error. "
+                            + "They run inside the application, so they can have side effects."
+                    ),
+                    "maxHits", Map.of(
+                        "type", "integer",
+                        "description", "The breakpoint is taken out after this many recorded hits (at most 50)",
+                        "default", 5
+                    )
+                ),
+                "required", List.of("configurationName")
+            )
+        ));
+
+        tools.add(createTool(
+            "get_breakpoint_hits",
+            "Return the hits that the breakpoints of add_breakpoint recorded since the last call (each hit is returned once), "
+                + "and the state of the configuration's breakpoints: installed (false while the class is not loaded or when the "
+                + "line holds no code), hits and maxHits. With waitSeconds the call waits for the first hit, so trigger the code "
+                + "path first (a request in the background) or right after.",
+            Map.of(
+                "type", "object",
+                "properties", Map.of(
+                    "configurationName", Map.of(
+                        "type", "string",
+                        "description", "Name of the launch configuration given to add_breakpoint"
+                    ),
+                    "waitSeconds", Map.of(
+                        "type", "integer",
+                        "description", "Seconds to wait for a first hit when none is recorded yet (at most 100)",
+                        "default", 0
+                    )
+                ),
+                "required", List.of("configurationName")
+            )
+        ));
+
+        tools.add(createTool(
+            "remove_breakpoints",
+            "Remove every breakpoint that add_breakpoint set for one launch configuration, and drop its hits that were not "
+                + "fetched. Breakpoints also end by themselves after maxHits and when the launch ends.",
+            Map.of(
+                "type", "object",
+                "properties", Map.of(
+                    "configurationName", Map.of(
+                        "type", "string",
+                        "description", "Name of the launch configuration given to add_breakpoint"
+                    )
+                ),
+                "required", List.of("configurationName")
+            )
+        ));
+
+        tools.add(createTool(
+            "thread_dump",
+            "Write a thread dump (jcmd Thread.print -l) of the running launches of one configuration to a file: the stack of "
+                + "every thread, the locks it holds and waits for, and any deadlock. Use it when an application, a request or a "
+                + "test run hangs. Works for applications and JUnit runs in run or debug mode and suspends nothing. Returns "
+                + "the file, the thread count and the deadlock section if there is one; read or grep the file for the stacks.",
+            Map.of(
+                "type", "object",
+                "properties", Map.of(
+                    "configurationName", Map.of(
+                        "type", "string",
+                        "description", "Name of the launch configuration, as listed by list_running_applications"
+                    )
+                ),
+                "required", List.of("configurationName")
             )
         ));
 

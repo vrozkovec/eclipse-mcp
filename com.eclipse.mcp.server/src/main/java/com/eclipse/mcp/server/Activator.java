@@ -3,6 +3,8 @@ package com.eclipse.mcp.server;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 import org.osgi.framework.BundleContext;
 
+import com.eclipse.mcp.server.tools.HotSwapResults;
+
 public class Activator extends AbstractUIPlugin {
 
     public static final String PLUGIN_ID = "com.eclipse.mcp.server";
@@ -20,6 +22,12 @@ public class Activator extends AbstractUIPlugin {
         
         mcpServer = new MCPServer();
         mcpServer.start();
+        try {
+            HotSwapResults.register();
+        } catch (RuntimeException | LinkageError e) {
+            // the tools must work without the hot swap report
+            getLog().error("Hot swap results are not recorded", e);
+        }
     }
 
     @Override

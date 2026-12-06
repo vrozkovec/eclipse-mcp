@@ -193,6 +193,7 @@ final class JavaLaunches {
         putIfKnown(description, "pid", processId(launch));
         putIfKnown(description, "launchedAt", launchedAt(launch));
         putIfKnown(description, "logFile", logFile(config));
+        putIfKnown(description, "hotSwap", HotSwapResults.of(launch));
         return description;
     }
 

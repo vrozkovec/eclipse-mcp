@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.eclipse.mcp.server.tools.AnalyzeTypeDependenciesTool;
+import com.eclipse.mcp.server.tools.CaptureBreakpoints;
 import com.eclipse.mcp.server.tools.CleanWorkspaceTool;
 import com.eclipse.mcp.server.tools.CleanupCodeTool;
 import com.eclipse.mcp.server.tools.DebugRelaunchTool;
@@ -29,6 +30,7 @@ import com.eclipse.mcp.server.tools.RunTestClassTool;
 import com.eclipse.mcp.server.tools.RunTestsTool;
 import com.eclipse.mcp.server.tools.StopJavaApplicationTool;
 import com.eclipse.mcp.server.tools.SourceActionsTool;
+import com.eclipse.mcp.server.tools.ThreadDumpTool;
 import com.eclipse.mcp.server.tools.Tool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -70,6 +72,10 @@ public class ToolsCallHandler implements MCPRequestHandler {
         tools.put("organize_imports", new OrganizeImportsTool());
         tools.put("cleanup_code", new CleanupCodeTool());
         tools.put("rename_package", new RenamePackageTool());
+        tools.put("add_breakpoint", CaptureBreakpoints::add);
+        tools.put("get_breakpoint_hits", CaptureBreakpoints::hits);
+        tools.put("remove_breakpoints", CaptureBreakpoints::remove);
+        tools.put("thread_dump", new ThreadDumpTool());
     }
 
     @Override
