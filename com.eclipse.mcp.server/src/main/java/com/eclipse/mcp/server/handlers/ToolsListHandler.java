@@ -323,13 +323,18 @@ public class ToolsListHandler implements MCPRequestHandler {
 
         tools.add(createTool(
             "find_references",
-            "Find all references to a Java element (type, method, or field) across the workspace. Equivalent to Ctrl+Shift+G in Eclipse.",
+            "Find every reference to a Java type, method or field (Ctrl+Shift+G) in the sources of all workspace projects. "
+                + "Use it instead of grep to find the callers of a method: it matches by resolved type, whatever the receiver "
+                + "is called, includes method references (Foo::bar) and works for methods of library (jar) types, e.g. "
+                + "'org.hibernate.Session.refresh'. It does not see names in strings, .html, .properties or XML: grep those. "
+                + "Returns per hit: project, file:line, the enclosing Type#member and the source line.",
             Map.of(
                 "type", "object",
                 "properties", Map.of(
                     "elementName", Map.of(
                         "type", "string",
-                        "description", "Name of the element to find references for (simple name or fully qualified)"
+                        "description", "'pkg.Type' for a type, 'pkg.Type.member' for a method or field, 'pkg.Type.method(ParamType)' for one "
+                            + "overload. A simple name matches the members of that name in every type."
                     ),
                     "elementType", Map.of(
                         "type", "string",

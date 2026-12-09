@@ -79,7 +79,7 @@ eclipse-mcp/
 |------|-------------|-----------------|
 | `find_type` | Search Java types by name/pattern | `SearchEngine`, `IJavaSearchConstants.TYPE` |
 | `find_resource` | Search workspace files by name/pattern | `IResourceVisitor` |
-| `find_references` | Find all references to a type/method/field | `SearchEngine`, `IJavaSearchConstants.REFERENCES` |
+| `find_references` | Find all references to a type/method/field in the sources of all projects; matches by resolved type, includes method references (`Foo::bar`) and methods of library types | `SearchEngine`, `IJavaSearchConstants.REFERENCES` |
 | `analyze_type_dependencies` | Analyze all types referenced by a given type, grouped by package/source, with excluded-package flagging and optional transitive analysis | `ASTParser`, `ASTVisitor`, `ITypeBinding` |
 | `get_problems` | Get compilation errors/warnings for a project | `IMarker.PROBLEM` |
 | `run_tests` | Execute JUnit tests | `JUnitLaunchConfigurationDelegate` |
