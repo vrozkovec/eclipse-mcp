@@ -53,7 +53,7 @@ public class ToolsListHandler implements MCPRequestHandler {
         tools.add(createTool(
             "run_tests",
             "Launch JUnit tests in run mode (fire-and-forget; does not wait for results — use run_test_class " +
-            "for per-test outcomes). Always uses Eclipse JDT's JUnit 6 loader. Scope is chosen by which " +
+            "for per-test outcomes). Always uses Eclipse JDT's JUnit 6 loader and runs with -ea. Scope is chosen by which " +
             "optional argument is set: testClass (single class, optionally narrowed by testMethod), " +
             "packageName (all tests directly in that package — picks the test source root when both src/main " +
             "and src/test contain the package), or neither (all tests in the whole project). testClass and " +
@@ -112,7 +112,7 @@ public class ToolsListHandler implements MCPRequestHandler {
                     ),
                     "vmArguments", Map.of(
                         "type", "string",
-                        "description", "JVM arguments for this run, e.g. '-Dlocal=yeah -DgitBranch=staging'."
+                        "description", "JVM arguments for this run, appended after the default -ea (pass -da to disable assertions), e.g. '-Dlocal=yeah -DgitBranch=staging'."
                     ),
                     "environment", Map.of(
                         "type", "object",

@@ -82,6 +82,8 @@ public class RunTestsTool implements Tool {
 
         config.setAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, projectName);
         config.setAttribute("org.eclipse.jdt.junit.TEST_KIND", LOADER_JUNIT6);
+        // as the Maven build runs tests
+        config.setAttribute(IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS, "-ea");
 
         if (testClass != null) {
             config.setAttribute("org.eclipse.jdt.junit.CONTAINER", "");

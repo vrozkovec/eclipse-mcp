@@ -235,6 +235,8 @@ public class RunTestClassTool implements Tool {
 		config.setAttribute(ATTR_CONTAINER, "");
 		config.setAttribute(ATTR_TEST_KIND, LOADER_JUNIT6);
 		config.setAttribute(ATTR_KEEPRUNNING, false);
+		// as the Maven build runs tests; the caller's vmArguments come after, so a -da there wins
+		config.setAttribute(IJavaLaunchConfigurationConstants.ATTR_VM_ARGUMENTS, "-ea");
 		if (testMethod != null) {
 			config.setAttribute(ATTR_TESTNAME, testName(type, testMethod));
 		}

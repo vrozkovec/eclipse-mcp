@@ -45,8 +45,8 @@ This plugin exposes **25 tools** through the MCP protocol, covering code search,
 ### Application Lifecycle
 | Tool | Description | Eclipse Equivalent |
 |------|-------------|--------------------|
-| `run_tests` | Run JUnit tests for a project, package, or class | — |
-| `run_test_class` | Refresh and build the project, run a single test class (or method), return the counts, the tests that did not pass and the console `logFile`. Optional `vmArguments`, `environment`, `timeoutSeconds`. Answers `jvm_exited` at once when the test JVM dies; ends the JVM at the timeout | — |
+| `run_tests` | Run JUnit tests for a project, package, or class, with `-ea` | — |
+| `run_test_class` | Refresh and build the project, run a single test class (or method), return the counts, the tests that did not pass and the console `logFile`. Runs with `-ea`; optional `vmArguments` (appended, so `-da` turns assertions off), `environment`, `timeoutSeconds`. Answers `jvm_exited` at once when the test JVM dies; ends the JVM at the timeout | — |
 | `debug_relaunch` | Relaunch the last (or named) config in debug mode. First stops only the running instances of that config (`terminate`: `same` by default, `all`, `none`); without a name it refuses while apps of several configs run. Each launch logs to its own file, returned as `logFile`. Optional one-off `vmArguments` / `programArguments` (appended) and `environment` (merged) apply to that run only; the saved config is never modified. `waitForLog` (regex) makes the call return when a log line matches, the process ends or `timeoutSeconds` pass | Ctrl+F2, F11 |
 | `stop_java_application` | Stop all running Java applications, or only the instances of one `configurationName`. Stopping all leaves attached remote debug sessions alone; stopped launches stay in the Debug view. Returns when the processes are gone; one that survives Terminate for 5 s is killed | Ctrl+F2 |
 | `list_running_applications` | List running Java applications: configuration name, launch type and mode, PID, start time, log file, and `hotSwap` (time and result of the last hot code replace of a debug launch) | Debug view |
