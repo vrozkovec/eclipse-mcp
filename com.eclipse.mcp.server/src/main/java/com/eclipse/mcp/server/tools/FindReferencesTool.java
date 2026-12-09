@@ -60,7 +60,9 @@ public class FindReferencesTool implements Tool {
 
 		List<Map<String, Object>> results = new ArrayList<>();
 
-		int matchRule = SearchPattern.R_PATTERN_MATCH;
+		// without R_ERASURE_MATCH the search drops calls of generic methods (<T> T get(Class<T>, Object)) and every
+		// reference through a parameterized type (IModel<Foo>.getObject(), List<String>); Eclipse's own search sets it too
+		int matchRule = SearchPattern.R_PATTERN_MATCH | SearchPattern.R_ERASURE_MATCH;
 		if (caseSensitive) {
 			matchRule |= SearchPattern.R_CASE_SENSITIVE;
 		}
